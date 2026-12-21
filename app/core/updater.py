@@ -16,6 +16,7 @@ API_RELEASES_URL = "https://api.github.com/repos/is90057/BaiZe/releases"
 API_TAGS_URL = "https://api.github.com/repos/is90057/BaiZe/tags"
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+_CACHED_VERSION: str | None = None
 
 
 @dataclass
@@ -56,41 +57,16 @@ def is_newer_version(latest_tag: str, current_tag: str) -> bool:
     return parse_version_tuple(latest_tag) > parse_version_tuple(current_tag)
 
 
-def get_current_version(repo_dir: Path | None = None) -> str:
-    """Retrieve the current version from the local Git tag (e.g. 'v1.0.1')."""
+def get_current_version(repo_dir: Path | None = None, use_cache: bool = True) -> str:
+    """Retrieve the current version from the local Git tag (e.g. 'v1.0.2')."""
+    global _CACHED_VERSION
+    if use_cache and repo_dir is None and _CACHED_VERSION is not None:
+        return _CACHED_VERSION
+
     root = repo_dir or REPO_ROOT
+    version = ""
 
-    # 1. Try `git describe --tags --abbrev=0` (nearest ancestor tag on current branch)
-    try:
-        proc = subprocess.run(
-            ["git", "describe", "--tags", "--abbrev=0"],
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-            timeout=3,
-        )
-        if proc.returncode == 0 and proc.stdout.strip():
-            return proc.stdout.strip()
-    except Exception:
-        pass
-
-    # 2. Try `git tag --sort=-v:refname` (highest version tag in repo)
-    try:
-        proc = subprocess.run(
-            ["git", "tag", "--sort=-v:refname"],
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-            timeout=3,
-        )
-        if proc.returncode == 0 and proc.stdout.strip():
-            first_line = proc.stdout.strip().splitlines()[0].strip()
-            if first_line:
-                return first_line
-    except Exception:
-        pass
-
-    # 3. Fallback: read .git/refs/tags or .git/packed-refs directly if git binary is missing
+    # 1. Pure-Python read of .git/refs/tags & .git/packed-refs first (avoids fork() in GUI/Qt processes)
     try:
         git_dir = root / ".git"
         candidates: list[str] = []
@@ -106,15 +82,56 @@ def get_current_version(repo_dir: Path | None = None) -> str:
                     candidates.append(line.split("refs/tags/", 1)[1].strip())
         if candidates:
             candidates.sort(key=parse_version_tuple, reverse=True)
-            return candidates[0]
+            version = candidates[0]
     except Exception:
         pass
 
-    return "v1.0.0"
+    # 2. Fallback to `git describe --tags --abbrev=0`
+    if not version:
+        try:
+            proc = subprocess.run(
+                ["git", "describe", "--tags", "--abbrev=0"],
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                version = proc.stdout.strip()
+        except Exception:
+            pass
+
+    # 3. Fallback to `git tag --sort=-v:refname`
+    if not version:
+        try:
+            proc = subprocess.run(
+                ["git", "tag", "--sort=-v:refname"],
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                first_line = proc.stdout.strip().splitlines()[0].strip()
+                if first_line:
+                    version = first_line
+        except Exception:
+            pass
+
+    if not version:
+        version = "v1.0.0"
+
+    if repo_dir is None:
+        _CACHED_VERSION = version
+    return version
 
 
 def _http_get_text(url: str, accept: str = "text/html,application/xhtml+xml,application/json", timeout: float = 8.0) -> tuple[str, str]:
-    """Perform an HTTP GET request and return (response_text, final_url)."""
+    """Perform an HTTP GET request and return (response_text, final_url).
+
+    Uses environment proxies only (skipping macOS _scproxy / SystemConfiguration)
+    so it is safe to call from background threads alongside Qt/AppKit on macOS.
+    """
     req = urllib.request.Request(
         url,
         headers={
@@ -122,7 +139,10 @@ def _http_get_text(url: str, accept: str = "text/html,application/xhtml+xml,appl
             "Accept": accept,
         },
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler(urllib.request.getproxies_environment())
+    )
+    with opener.open(req, timeout=timeout) as resp:
         final_url = resp.geturl() or url
         raw = resp.read()
         return raw.decode("utf-8", errors="replace"), final_url

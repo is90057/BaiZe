@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from PyQt6.QtCore import Qt, QPointF, QRectF, pyqtSignal, QSize
-from PyQt6.QtGui import QPainter, QColor, QPen, QFont, QFontMetrics, QPixmap, QLinearGradient
+from PyQt6.QtGui import QPainter, QColor, QPen, QFont, QFontMetrics, QPixmap, QLinearGradient, QCursor
 from PyQt6.QtWidgets import QWidget, QMenu, QScrollArea
 
 from ..core import ffmpeg as fx
@@ -62,14 +62,24 @@ class TimelineWidget(QWidget):
         self._snap_marker = None
         self._scrub = False
         self._hover_hit = None
+        self._last_cursor_shape = Qt.CursorShape.ArrowCursor
         self._tracks_geom: list[tuple[str, int, int]] = []
         self.controller.project_changed.connect(self.on_project_changed)
         self.controller.timeline_changed.connect(self.update_preview)
         self.on_project_changed()
 
+    def _apply_cursor(self, shape: Qt.CursorShape):
+        if shape == self._last_cursor_shape:
+            return
+        self._last_cursor_shape = shape
+        if shape == Qt.CursorShape.ArrowCursor:
+            self.unsetCursor()
+        else:
+            self.setCursor(QCursor(shape))
+
     def set_range_select_mode(self, enabled: bool):
         self.range_select_mode = enabled
-        self.setCursor(Qt.CursorShape.CrossCursor if enabled else Qt.CursorShape.ArrowCursor)
+        self._apply_cursor(Qt.CursorShape.CrossCursor if enabled else Qt.CursorShape.ArrowCursor)
         self.update()
 
     # ---------------- geometry ----------------
@@ -573,7 +583,7 @@ class TimelineWidget(QWidget):
             self.set_playhead(self.time_for(e.position().x()))
             self.seek_requested.emit(self.playhead)
         else:
-            self.setCursor(self.cursor_for(e.position().toPoint()))
+            self._apply_cursor(self.cursor_for(e.position().toPoint()))
         e.accept()
 
     def mouseReleaseEvent(self, e):
@@ -614,9 +624,9 @@ class TimelineWidget(QWidget):
             return Qt.CursorShape.CrossCursor
         hit = self.hit_test(pos)
         if hit.area in ("left", "right", "in_handle", "out_handle"):
-            return Qt.CursorShape.SizeHorCursor
+            return Qt.CursorShape.SplitHCursor
         if hit.area == "body":
-            return Qt.CursorShape.SizeAllCursor
+            return Qt.CursorShape.OpenHandCursor
         return Qt.CursorShape.ArrowCursor
 
     # ---------------- drag ----------------

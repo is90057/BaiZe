@@ -16,12 +16,10 @@ class _Emitter(QObject):
     frame_ready = pyqtSignal(int, float, QImage)
 
 
-_emitter = _Emitter()
-
-
 class _DecodeJob(QRunnable):
-    def __init__(self, token: int, path: str, src_time: float, target: tuple[int, int], clip=None, timeline_time: float = 0.0, is_image: bool = False, has_alpha: bool = False, overlay_info=None):
+    def __init__(self, emitter: _Emitter, token: int, path: str, src_time: float, target: tuple[int, int], clip=None, timeline_time: float = 0.0, is_image: bool = False, has_alpha: bool = False, overlay_info=None):
         super().__init__()
+        self.emitter = emitter
         self.token = token
         self.path = path
         self.src_time = src_time
@@ -131,7 +129,7 @@ class _DecodeJob(QRunnable):
                     img = QImage(arr_c.data, self.w, self.h, self.w * 3,
                                  QImage.Format.Format_RGB888).copy()
                 try:
-                    _emitter.frame_ready.emit(self.token, self.timeline_time, img)
+                    self.emitter.frame_ready.emit(self.token, self.timeline_time, img)
                 except RuntimeError:
                     pass
 
@@ -167,7 +165,8 @@ class PreviewWidget(QWidget):
 
         self.setMinimumSize(320, 200)
         self.setMouseTracking(True)
-        self._emitter_sig = _emitter.frame_ready
+        self._emitter = _Emitter(self)
+        self._emitter_sig = self._emitter.frame_ready
         self._emitter_sig.connect(self._on_frame)
         self.controller.timeline_changed.connect(self._on_timeline_updated)
         self.controller.selection_changed.connect(lambda _ids: self.update())
@@ -303,6 +302,7 @@ class PreviewWidget(QWidget):
         from PyQt6.QtCore import QThreadPool
         QThreadPool.globalInstance().start(
             _DecodeJob(
+                self._emitter,
                 self._token, base_media.path, base_src_time, (w, h),
                 clip=base_clip, timeline_time=self._time,
                 is_image=base_media.is_image, has_alpha=base_media.has_alpha,

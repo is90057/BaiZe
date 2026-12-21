@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, QSettings, QUrl, QTimer, QObject, QRunnable, QThreadPool, pyqtSignal, pyqtSlot
-from PyQt6.QtGui import QAction, QKeySequence, QShortcut, QCloseEvent, QActionGroup, QDesktopServices
+from PyQt6.QtGui import QAction, QKeySequence, QShortcut, QCloseEvent, QActionGroup, QDesktopServices, QCursor
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QSplitter,
     QScrollArea, QFileDialog, QMessageBox, QDockWidget, QLineEdit,
@@ -31,12 +31,10 @@ class _UpdateEmitter(QObject):
     finished = pyqtSignal(object, bool)
 
 
-_update_emitter = _UpdateEmitter()
-
-
 class _UpdateCheckJob(QRunnable):
-    def __init__(self, current_version: str, silent: bool = False):
+    def __init__(self, emitter: _UpdateEmitter, current_version: str, silent: bool = False):
         super().__init__()
+        self.emitter = emitter
         self.current_version = current_version
         self.silent = silent
 
@@ -44,7 +42,7 @@ class _UpdateCheckJob(QRunnable):
     def run(self):
         res = check_github_updates(self.current_version)
         try:
-            _update_emitter.finished.emit(res, self.silent)
+            self.emitter.finished.emit(res, self.silent)
         except RuntimeError:
             pass
 
@@ -69,7 +67,8 @@ class MainWindow(QMainWindow):
         self._build_shortcuts()
         self._update_title()
         self.update_marks()
-        _update_emitter.finished.connect(self._on_update_check_finished)
+        self._update_emitter = _UpdateEmitter(self)
+        self._update_emitter.finished.connect(self._on_update_check_finished)
         if splash is None:
             QTimer.singleShot(2000, lambda: self.check_for_updates(silent=True))
 
@@ -141,7 +140,7 @@ class MainWindow(QMainWindow):
         self.status.showMessage(tr("Ready"))
         self._version_btn = QPushButton(f"🔖 {tr('Version')}: {self._version} ({tr('Check for Updates')})")
         self._version_btn.setToolTip(f"{tr('Current Version (Git Tag)')}: {self._version}\n{RELEASES_URL}")
-        self._version_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._version_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self._version_btn.setStyleSheet(
             "QPushButton { background: #262932; color: #b8c4d8; border: 1px solid #3c4252; "
             "border-radius: 3px; padding: 2px 8px; font-size: 11px; }"
@@ -515,7 +514,7 @@ class MainWindow(QMainWindow):
             self.status.showMessage(f"🔄 {tr('Checking for updates from GitHub Releases…')} ({RELEASES_URL})")
             if hasattr(self, "_version_btn"):
                 self._version_btn.setText(f"⏳ {tr('Checking for updates…')} ({self._version})")
-        QThreadPool.globalInstance().start(_UpdateCheckJob(self._version, silent=silent))
+        QThreadPool.globalInstance().start(_UpdateCheckJob(self._update_emitter, self._version, silent=silent))
 
     def handle_splash_update_result(self, res: UpdateCheckResult | None):
         """Handle update check result that was already performed during splash screen."""

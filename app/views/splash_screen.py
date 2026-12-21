@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import os
+import threading
 from pathlib import Path
 
 from PyQt6.QtCore import (
-    Qt, QTimer, QThread, QPropertyAnimation, QEasingCurve,
-    QRectF, QPointF, pyqtSignal, pyqtSlot,
+    Qt, QTimer, QObject, QPropertyAnimation, QEasingCurve,
+    QRectF, pyqtSignal, pyqtSlot,
 )
 from PyQt6.QtGui import (
     QPixmap, QPainter, QPainterPath, QColor, QFont, QPen,
-    QBrush, QLinearGradient, QMouseEvent,
+    QLinearGradient, QMouseEvent,
 )
 from PyQt6.QtWidgets import QWidget, QApplication
 
@@ -27,40 +28,30 @@ FALLBACK_SPLASH_PATHS = [
 ]
 
 
-class _UpdateCheckThread(QThread):
+class _SplashUpdateSignal(QObject):
     finished_check = pyqtSignal(object)
-
-    def __init__(self, current_version: str, parent=None):
-        super().__init__(parent)
-        self.current_version = current_version
-
-    def run(self):
-        result = check_github_updates(self.current_version, timeout=4.0)
-        self.finished_check.emit(result)
 
 
 class SplashScreen(QWidget):
     """Modern Startup Splash Screen featuring custom artwork, version badge,
-
     real-time GitHub update check, and smooth animated transition.
     """
 
     def __init__(self, custom_image_path: str | None = None, parent=None):
         super().__init__(parent)
         self.setWindowFlags(
-            Qt.WindowType.SplashScreen
-            | Qt.WindowType.FramelessWindowHint
+            Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
-        self._version = get_current_version()
-        self._image_path = self._resolve_image_path(custom_image_path)
-        self._pixmap = self._load_pixmap()
-
         self._w = 760
         self._h = 428
         self.setFixedSize(self._w, self._h)
+
+        self._version = get_current_version()
+        self._image_path = self._resolve_image_path(custom_image_path)
+        self._pixmap = self._load_pixmap()
 
         self._status_text = f"🔄 {tr('Checking for updates…')}"
         self._progress_val = 0.0
@@ -69,10 +60,16 @@ class SplashScreen(QWidget):
         self._check_done = False
         self._main_window = None
         self._animating_close = False
+        self._closed = False
+
+        self._update_sig = _SplashUpdateSignal(self)
+        self._update_sig.finished_check.connect(
+            self._on_update_result, Qt.ConnectionType.QueuedConnection
+        )
 
         self._progress_timer = QTimer(self)
         self._progress_timer.timeout.connect(self._on_progress_tick)
-        self._progress_timer.start(25)
+        self._progress_timer.start(30)
 
         self._min_timer = QTimer(self)
         self._min_timer.setSingleShot(True)
@@ -84,11 +81,26 @@ class SplashScreen(QWidget):
         self._max_timer.timeout.connect(self._on_max_timeout)
         self._max_timer.start(4500)
 
-        self._worker = _UpdateCheckThread(self._version, self)
-        self._worker.finished_check.connect(self._on_update_result)
-        self._worker.start()
+        # Defer network thread start until event loop is running (after MainWindow/QtMultimedia init)
+        QTimer.singleShot(150, self._start_update_check)
 
         self._center_on_screen()
+
+    def _start_update_check(self):
+        if self._closed or self._check_done:
+            return
+        ver = self._version
+        sig = self._update_sig
+
+        def _worker():
+            res = check_github_updates(ver, timeout=4.0)
+            try:
+                sig.finished_check.emit(res)
+            except RuntimeError:
+                pass
+
+        t = threading.Thread(target=_worker, name="BaiZeUpdateCheck", daemon=True)
+        t.start()
 
     def _resolve_image_path(self, custom: str | None) -> str:
         if custom and os.path.exists(custom):
@@ -102,7 +114,12 @@ class SplashScreen(QWidget):
         if self._image_path and os.path.exists(self._image_path):
             pm = QPixmap(self._image_path)
             if not pm.isNull():
-                return pm
+                return pm.scaled(
+                    self._w,
+                    self._h,
+                    Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
         return None
 
     def _center_on_screen(self):
@@ -116,13 +133,15 @@ class SplashScreen(QWidget):
     @pyqtSlot()
     def _on_progress_tick(self):
         if self._progress_val < 0.90:
-            self._progress_val += 0.012
+            self._progress_val += 0.015
         elif self._check_done and self._progress_val < 1.0:
-            self._progress_val += 0.04
+            self._progress_val += 0.05
         self.update()
 
     @pyqtSlot(object)
     def _on_update_result(self, result: UpdateCheckResult):
+        if self._closed:
+            return
         self._update_result = result
         self._check_done = True
         cur = result.current_version or self._version
@@ -168,7 +187,7 @@ class SplashScreen(QWidget):
             self._finish_and_open()
 
     def _finish_and_open(self):
-        if self._animating_close:
+        if self._animating_close or self._closed:
             return
         self._animating_close = True
         self._progress_timer.stop()
@@ -176,7 +195,7 @@ class SplashScreen(QWidget):
         self._max_timer.stop()
 
         self._anim = QPropertyAnimation(self, b"windowOpacity")
-        self._anim.setDuration(350)
+        self._anim.setDuration(300)
         self._anim.setStartValue(1.0)
         self._anim.setEndValue(0.0)
         self._anim.setEasingCurve(QEasingCurve.Type.OutQuad)
@@ -184,6 +203,7 @@ class SplashScreen(QWidget):
         self._anim.start()
 
     def _on_fade_finished(self):
+        self._closed = True
         if self._main_window is not None:
             if hasattr(self._main_window, "handle_splash_update_result"):
                 self._main_window.handle_splash_update_result(self._update_result)
@@ -206,14 +226,9 @@ class SplashScreen(QWidget):
         p.setClipPath(path)
 
         if self._pixmap is not None and not self._pixmap.isNull():
-            p.drawPixmap(
-                0, 0, int(w), int(h),
-                self._pixmap.scaled(
-                    self.size(),
-                    Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-            )
+            px = (self._w - self._pixmap.width()) // 2
+            py = (self._h - self._pixmap.height()) // 2
+            p.drawPixmap(px, py, self._pixmap)
         else:
             p.fillRect(rect, QColor(22, 25, 34))
 
@@ -297,4 +312,4 @@ class SplashScreen(QWidget):
         p.setPen(border_pen)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRoundedRect(QRectF(0.6, 0.6, w - 1.2, h - 1.2), radius, radius)
-
+        p.end()
