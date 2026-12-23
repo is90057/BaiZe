@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import (
 
 from ..i18n import tr
 from ..core.utils import fmt_timecode
-from ..core.asr import AutoSubtitleThread
+from ..core.asr import AutoSubtitleThread, to_traditional_chinese
 
 
 class SubtitlePanel(QWidget):
@@ -55,11 +55,12 @@ class SubtitlePanel(QWidget):
         form.addRow(self._lbl_asr_model, self.asr_model_combo)
 
         self.asr_lang_combo = QComboBox()
-        self.asr_lang_combo.addItem(tr("Auto Detect"), "auto")
-        self.asr_lang_combo.addItem(tr("Chinese (zh)"), "zh")
+        self.asr_lang_combo.addItem(tr("Traditional Chinese (zh_TW)"), "zh_TW")
+        self.asr_lang_combo.addItem(tr("Auto Detect (Traditional Chinese)"), "auto")
         self.asr_lang_combo.addItem(tr("English (en)"), "en")
         self.asr_lang_combo.addItem(tr("Japanese (ja)"), "ja")
         self.asr_lang_combo.addItem(tr("Korean (ko)"), "ko")
+        self.asr_lang_combo.addItem(tr("Simplified Chinese (zh_CN)"), "zh_CN")
         self._lbl_asr_lang = QLabel(tr("Language:"))
         form.addRow(self._lbl_asr_lang, self.asr_lang_combo)
 
@@ -118,6 +119,11 @@ class SubtitlePanel(QWidget):
         edit_lay.addWidget(self.edit_text_input)
         lay.addWidget(self.edit_box)
 
+        # Convert All Subtitles to Traditional Chinese button
+        self.to_tw_btn = QPushButton(f"繁 {tr('Convert All Subtitles to Traditional Chinese')}")
+        self.to_tw_btn.clicked.connect(self._on_convert_all_to_tw)
+        lay.addWidget(self.to_tw_btn)
+
         # SRT Import / Export buttons
         srt_lay = QHBoxLayout()
         self.import_srt_btn = QPushButton(tr("Import SRT…"))
@@ -139,11 +145,12 @@ class SubtitlePanel(QWidget):
         self.asr_model_combo.setItemText(1, tr("tiny (Fastest)"))
         self.asr_model_combo.setItemText(2, tr("small (High Accuracy)"))
         self._lbl_asr_lang.setText(tr("Language:"))
-        self.asr_lang_combo.setItemText(0, tr("Auto Detect"))
-        self.asr_lang_combo.setItemText(1, tr("Chinese (zh)"))
+        self.asr_lang_combo.setItemText(0, tr("Traditional Chinese (zh_TW)"))
+        self.asr_lang_combo.setItemText(1, tr("Auto Detect (Traditional Chinese)"))
         self.asr_lang_combo.setItemText(2, tr("English (en)"))
         self.asr_lang_combo.setItemText(3, tr("Japanese (ja)"))
         self.asr_lang_combo.setItemText(4, tr("Korean (ko)"))
+        self.asr_lang_combo.setItemText(5, tr("Simplified Chinese (zh_CN)"))
         self._lbl_asr_range.setText(tr("Range:"))
         self.asr_range_combo.setItemText(0, tr("Entire timeline"))
         self.asr_range_combo.setItemText(1, tr("In–Out range"))
@@ -153,9 +160,35 @@ class SubtitlePanel(QWidget):
         self.edit_box.setTitle(tr("Edit Selected Subtitle Text"))
         self.edit_text_input.setPlaceholderText(tr("Select a subtitle from the list to edit its text..."))
         self.add_btn.setText(tr("Add Subtitle at Playhead"))
+        self.to_tw_btn.setText(f"繁 {tr('Convert All Subtitles to Traditional Chinese')}")
         self.import_srt_btn.setText(tr("Import SRT…"))
         self.export_srt_btn.setText(tr("Export SRT…"))
         self.refresh_list()
+
+    def _on_convert_all_to_tw(self):
+        subs = list(self.controller.project.subtitles)
+        if not subs:
+            return
+        changed = 0
+        self.controller.undo_stack.beginMacro("Convert Subtitles to Traditional Chinese")
+        for s in subs:
+            tw_text = to_traditional_chinese(s.text)
+            if tw_text != s.text:
+                self.controller.update_subtitle(s.id, text=tw_text)
+                changed += 1
+        self.controller.undo_stack.endMacro()
+        self.refresh_list()
+        if getattr(self, "_selected_sub_id", None):
+            sel_sub = self.controller.project.subtitle_by_id(self._selected_sub_id)
+            if sel_sub:
+                self._loading_edit = True
+                self.edit_text_input.setPlainText(sel_sub.text)
+                self._loading_edit = False
+        QMessageBox.information(
+            self,
+            tr("Subtitle Editor"),
+            tr("Converted {count} subtitles to Traditional Chinese.").format(count=changed),
+        )
 
     def _on_start_asr_clicked(self):
         model_name = self.asr_model_combo.currentData() or "base"
@@ -259,7 +292,7 @@ class SubtitlePanel(QWidget):
     def _on_add_clicked(self):
         text = self.text_input.toPlainText().strip()
         if not text:
-            text = "Your Subtitle Here"
+            text = tr("Your Subtitle Here")
         pos = getattr(self.parent(), "timeline", None)
         playhead_time = pos.playhead if pos else 0.0
         sub = self.controller.add_subtitle(text, playhead_time, duration=3.0)

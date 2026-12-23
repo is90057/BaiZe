@@ -118,6 +118,8 @@ class Project:
                 {"id": m.id, "path": m.path, "name": m.name,
                  "duration": m.duration, "width": m.width, "height": m.height,
                  "fps": m.fps, "has_video": m.has_video, "has_audio": m.has_audio,
+                 "is_image": getattr(m, "is_image", False),
+                 "has_alpha": getattr(m, "has_alpha", False),
                  "thumbnail": m.thumbnail}
                 for m in self.media
             ],

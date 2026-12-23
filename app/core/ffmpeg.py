@@ -298,15 +298,19 @@ def thumbnail(path: str, duration: float, out_size: int = 320) -> str:
     if dest.exists():
         return str(dest)
     THUMB_CACHE.mkdir(parents=True, exist_ok=True)
-    t = min(duration * 0.3, 1.0) if duration > 0 else 0.0
+    ext = Path(path).suffix.lower()
+    is_img = ext in (".bmp", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".tif", ".tiff")
+    t = 0.0 if is_img else (min(duration * 0.3, 1.0) if duration > 0 else 0.0)
     tmp = THUMB_CACHE / f"{key}.tmp.jpg"
-    args = [
-        FFMPEG, "-y", "-v", "error",
-        "-ss", f"{t:.3f}", "-i", path,
+    args = [FFMPEG, "-y", "-v", "error"]
+    if not is_img and t > 0:
+        args.extend(["-ss", f"{t:.3f}"])
+    args.extend([
+        "-i", path,
         "-frames:v", "1",
         "-vf", f"scale={out_size}:-2",
         "-q:v", "4", str(tmp),
-    ]
+    ])
     try:
         subprocess.run(args, capture_output=True, timeout=60, check=True)
     except Exception:

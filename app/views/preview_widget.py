@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 import numpy as np
 from PyQt6.QtCore import Qt, QSize, QRectF, QTimer, QObject, QRunnable, pyqtSignal, pyqtSlot, QUrl
 from PyQt6.QtGui import QImage, QPainter, QColor, QPen, QFont, QPixmap, QBrush
@@ -151,6 +152,12 @@ class PreviewWidget(QWidget):
         self._last_req_time = 0.0
         self._pixmap: QPixmap | None = None
         self._audio_clip_id: str | None = None
+        self._play_wall_start: float = 0.0
+        self._play_time_start: float = 0.0
+        self._last_audio_rate: float = 1.0
+        self._last_audio_vol: float = 1.0
+        self._last_audio_seek_ts: float = 0.0
+        self._pending_seek_ms: int | None = None
         self._pip_edit_mode: bool = False
         self._pip_drag: dict | None = None
 
@@ -162,6 +169,7 @@ class PreviewWidget(QWidget):
         self._audio_output = QAudioOutput(self)
         self._player.setAudioOutput(self._audio_output)
         self._audio_output.setVolume(1.0)
+        self._player.mediaStatusChanged.connect(self._on_media_status_changed)
 
         self.setMinimumSize(320, 200)
         self.setMouseTracking(True)
@@ -177,6 +185,8 @@ class PreviewWidget(QWidget):
             self._time = cap
         self._request_frame(force=True)
         if self._playing:
+            self._play_wall_start = time.perf_counter()
+            self._play_time_start = self._time
             self._sync_audio(self._time, force=True)
         else:
             self._audio_clip_id = None
@@ -192,6 +202,10 @@ class PreviewWidget(QWidget):
         if abs(t - self._time) < 1e-5:
             return
         self._time = t
+        if self._playing:
+            self._play_wall_start = time.perf_counter()
+            self._play_time_start = self._time
+            self._sync_audio(self._time, force=True)
         self._request_frame()
         self.update()
         if notify:
@@ -203,8 +217,10 @@ class PreviewWidget(QWidget):
         if self.controller.project.duration() <= 0:
             return
         self._playing = True
+        self._play_wall_start = time.perf_counter()
+        self._play_time_start = self._time
         fps = self.controller.project.fps or 30.0
-        self._timer.start(max(1, int(1000 / max(fps, 1.0))))
+        self._timer.start(max(15, int(1000 / max(fps, 1.0))))
         self._sync_audio(self._time, force=True)
         self.play_state_changed.emit(True)
 
@@ -213,12 +229,14 @@ class PreviewWidget(QWidget):
             return
         self._playing = False
         self._timer.stop()
+        self._pending_seek_ms = None
         self._player.pause()
         self.play_state_changed.emit(False)
 
     def stop(self):
         self._playing = False
         self._timer.stop()
+        self._pending_seek_ms = None
         self._player.stop()
         self._audio_clip_id = None
         self.play_state_changed.emit(False)
@@ -235,9 +253,9 @@ class PreviewWidget(QWidget):
         if not self._playing:
             return
         project = self.controller.project
-        fps = project.fps or 30.0
         duration = project.duration()
-        nt = self._time + 1.0 / fps
+        elapsed = time.perf_counter() - self._play_wall_start
+        nt = self._play_time_start + elapsed
         if duration > 0 and nt >= duration:
             nt = duration
             self._time = nt
@@ -262,7 +280,6 @@ class PreviewWidget(QWidget):
         return 1280, 720
 
     def _request_frame(self, force: bool = False):
-        import time
         now = time.time()
         if self._pending and not force:
             if getattr(self, "_last_req_time", 0) and (now - self._last_req_time) > 0.3:
@@ -319,10 +336,25 @@ class PreviewWidget(QWidget):
         if img is not None and not img.isNull():
             self._pixmap = QPixmap.fromImage(img)
             self.update()
-        if self._playing or token < self._token:
+        if not self._playing and token < self._token:
             self._request_frame()
 
     # ---------------- audio monitor ----------------
+    def _on_media_status_changed(self, status):
+        if not self._playing or self._pending_seek_ms is None:
+            return
+        if status in (
+            self._player.MediaStatus.LoadedMedia,
+            self._player.MediaStatus.BufferedMedia,
+        ):
+            target_ms = self._pending_seek_ms
+            self._pending_seek_ms = None
+            if abs(self._player.position() - target_ms) > 80:
+                self._player.setPosition(target_ms)
+                self._last_audio_seek_ts = time.perf_counter()
+            if self._player.playbackState() != self._player.PlaybackState.PlayingState:
+                self._player.play()
+
     def _sync_audio(self, t: float, force: bool = False):
         project = self.controller.project
         clip = project.active_clip_at("audio", t)
@@ -335,29 +367,66 @@ class PreviewWidget(QWidget):
 
         if clip is None:
             if self._audio_clip_id is not None or force:
+                self._pending_seek_ms = None
                 self._player.stop()
                 self._audio_clip_id = None
             return
         media = project.clip_media(clip)
         new_id = clip.id if (media and media.has_audio) else None
         clip_switched = self._audio_clip_id != new_id
+        source_changed = False
         if clip_switched or force:
             self._audio_clip_id = new_id
             if new_id is None:
+                self._pending_seek_ms = None
                 self._player.stop()
                 return
             file_url = QUrl.fromLocalFile(media.path)
             if self._player.source() != file_url:
                 self._player.setSource(file_url)
-            self._audio_output.setVolume(max(0.0, min(1.0, float(clip.volume))))
-        speed = getattr(clip, "speed", 1.0)
-        self._player.setPlaybackRate(speed)
-        src_ms = int((clip.trim_in + (t - clip.position) * speed) * 1000)
-        if self._player.playbackState() != self._player.PlaybackState.PlayingState:
+                source_changed = True
+                self._last_audio_rate = 1.0
+
+        vol = max(0.0, min(1.0, float(clip.volume)))
+        if clip_switched or force or abs(self._last_audio_vol - vol) > 1e-3:
+            self._audio_output.setVolume(vol)
+            self._last_audio_vol = vol
+
+        speed = max(0.1, float(getattr(clip, "speed", 1.0)))
+        if clip_switched or force or abs(self._last_audio_rate - speed) > 1e-3:
+            self._player.setPlaybackRate(speed)
+            self._last_audio_rate = speed
+
+        src_ms = max(0, int((clip.trim_in + (t - clip.position) * speed) * 1000))
+        now = time.perf_counter()
+
+        if source_changed:
+            self._pending_seek_ms = src_ms
+            self._last_audio_seek_ts = now
             self._player.play()
+            if src_ms > 50:
+                self._player.setPosition(src_ms)
+            return
+
+        if self._player.playbackState() != self._player.PlaybackState.PlayingState:
             self._player.setPosition(src_ms)
-        elif clip_switched or force or abs(self._player.position() - src_ms) > 250:
-            self._player.setPosition(src_ms)
+            self._player.play()
+            self._last_audio_seek_ts = now
+        elif clip_switched or force:
+            if abs(self._player.position() - src_ms) > 80:
+                self._player.setPosition(src_ms)
+                self._last_audio_seek_ts = now
+        else:
+            # Only correct large drift after cooldown so audio never stutters or repeats
+            media_ready = self._player.mediaStatus() in (
+                self._player.MediaStatus.LoadedMedia,
+                self._player.MediaStatus.BufferedMedia,
+            )
+            if media_ready and (now - self._last_audio_seek_ts) > 1.0:
+                drift_ms = abs(self._player.position() - src_ms)
+                if drift_ms > 450:
+                    self._player.setPosition(src_ms)
+                    self._last_audio_seek_ts = now
 
     # ---------------- painting ----------------
     def paintEvent(self, e):
@@ -413,7 +482,24 @@ class PreviewWidget(QWidget):
             p.setFont(font)
             fm = p.fontMetrics()
 
-            lines = display_text.splitlines() or [""]
+            raw_lines = display_text.splitlines() or [""]
+            max_line_w = max(120, int(cw * 0.88))
+            lines: list[str] = []
+            for rl in raw_lines:
+                if fm.horizontalAdvance(rl) <= max_line_w:
+                    lines.append(rl)
+                else:
+                    cur_line = ""
+                    for ch_c in rl:
+                        if cur_line and fm.horizontalAdvance(cur_line + ch_c) > max_line_w:
+                            lines.append(cur_line)
+                            cur_line = ch_c
+                        else:
+                            cur_line += ch_c
+                    if cur_line:
+                        lines.append(cur_line)
+            if not lines:
+                lines = [""]
             text_w = max((fm.horizontalAdvance(line) for line in lines), default=100)
             line_h = fm.height()
             text_h = line_h * len(lines)

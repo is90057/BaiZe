@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, QSize, pyqtSignal, QMimeData
-from PyQt6.QtGui import QIcon, QPixmap, QDrag
+from PyQt6.QtGui import QIcon, QPixmap, QDrag, QPainter, QColor
 from PyQt6.QtWidgets import (
     QWidget, QLayout, QVBoxLayout, QHBoxLayout, QPushButton, QToolButton,
     QListWidget, QListWidgetItem, QLabel, QFileDialog, QMenu, QApplication,
@@ -13,6 +13,8 @@ from ..core import ffmpeg as fx
 from ..models.media import MediaClip
 from ..i18n import tr
 from .timeline_widget import MEDIA_MIME
+
+IMAGE_EXTS = {".bmp", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".tif", ".tiff"}
 
 
 class MediaListWidget(QListWidget):
@@ -169,10 +171,23 @@ class MediaPanel(QWidget):
         if media.id in self._thumbnails:
             return self._thumbnails[media.id]
         icon = None
-        if media.has_video:
+        is_img = bool(getattr(media, "is_image", False)) or (
+            Path(media.path).suffix.lower() in IMAGE_EXTS
+        )
+        if is_img:
+            pm = QPixmap(media.path)
+            if pm.isNull():
+                path = fx.thumbnail(media.path, 0.0)
+                if path:
+                    pm = QPixmap(path)
+            if not pm.isNull():
+                icon = QIcon(_fit_thumbnail_pixmap(pm, 160, 90))
+        elif media.has_video:
             path = fx.thumbnail(media.path, media.duration)
             if path:
-                icon = QIcon(QPixmap(path))
+                pm = QPixmap(path)
+                if not pm.isNull():
+                    icon = QIcon(_fit_thumbnail_pixmap(pm, 160, 90))
         else:
             icon = _audio_icon()
         self._thumbnails[media.id] = icon
@@ -246,6 +261,23 @@ def _fmt_dur(d: float) -> str:
     h, rem = divmod(int(d), 3600)
     m, s = divmod(rem, 60)
     return f"{h:02d}:{m:02d}:{s:02d}"
+
+
+def _fit_thumbnail_pixmap(pm: QPixmap, w: int = 160, h: int = 90) -> QPixmap:
+    """Scale a pixmap preserving aspect ratio and center it on a fixed dark canvas."""
+    canvas = QPixmap(w, h)
+    canvas.fill(QColor(24, 26, 32))
+    scaled = pm.scaled(
+        w, h,
+        Qt.AspectRatioMode.KeepAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+    p = QPainter(canvas)
+    x = (w - scaled.width()) // 2
+    y = (h - scaled.height()) // 2
+    p.drawPixmap(x, y, scaled)
+    p.end()
+    return canvas
 
 
 def _audio_icon() -> QIcon:
