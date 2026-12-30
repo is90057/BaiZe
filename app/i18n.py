@@ -548,6 +548,83 @@ _TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh_TW": "目前在 GitHub Releases 上尚未發現更新的發布版本，或網路無法連線。",
         "zh_CN": "目前在 GitHub Releases 上尚未发现更新的发布版本，或网络无法连接。",
     },
+
+    # ---- AI Auto-Edit (AI 自動剪片) ----
+    "AI Auto-Edit": {"zh_TW": "AI 自動剪片", "zh_CN": "AI 自动剪片"},
+    "AI Editing Mode": {"zh_TW": "AI 剪輯模式", "zh_CN": "AI 剪辑模式"},
+    "Smart Silence & Pause Removal": {"zh_TW": "AI 自動去氣口 / 剪除靜音片段", "zh_CN": "AI 自动去气口 / 剪除静音片段"},
+    "AI Auto-Highlight Reel": {"zh_TW": "AI 精華高光自動剪輯 (自動濃縮)", "zh_CN": "AI 精华高光自动剪辑 (自动浓缩)"},
+    "AI Filler Words & Speech Pause Cut": {"zh_TW": "AI 語音口誤 / 贅字 / 停頓剪除", "zh_CN": "AI 语音口误 / 赘字 / 停顿剪除"},
+    "AI Scene Detection & Auto-Split": {"zh_TW": "AI 智慧鏡頭切換偵測與自動分割", "zh_CN": "AI 智能镜头切换检测与自动分割"},
+    "Automatically detects silent pauses and dead air in your video, removing both video and audio cleanly.": {
+        "zh_TW": "自動偵測影片中的靜音、空拍與說話氣口，同步剪除影片與音訊並自動接順（適合口播、教學、Vlog）。",
+        "zh_CN": "自动检测视频中的静音、空拍与说话气口，同步剪除视频与音频并自动接顺（适合口播、教学、Vlog）。",
+    },
+    "Scores audio excitement and visual scene changes to condense a long video into a punchy highlight reel.": {
+        "zh_TW": "結合音訊能量高峰與畫面鏡頭變化評分，自動挑選最精彩片段，將長片濃縮為高光精華。",
+        "zh_CN": "结合音频能量高峰与画面镜头变化评分，自动挑选最精彩片段，将长片浓缩为高光精华。",
+    },
+    "Uses AI Whisper speech recognition to detect and remove filler words (um/uh/嗯/呃) and awkward pauses.": {
+        "zh_TW": "透過 AI 語音辨識精準定位「嗯、呃、那個…」等口誤贅字與長停頓，一鍵清除讓口條更流暢。",
+        "zh_CN": "通过 AI 语音识别精准定位「嗯、呃、那个…」等口误赘字与长停顿，一键清除让表达更流畅。",
+    },
+    "Detects visual camera cuts across your timeline and automatically splits clips at each scene boundary.": {
+        "zh_TW": "自動偵測影片中的畫面轉場與鏡頭切換點，一鍵在每個鏡頭交界處自動分割時間軸片段。",
+        "zh_CN": "自动检测视频中的画面转场与镜头切换点，一键在每个镜头交界处自动分割时间轴片段。",
+    },
+    "Silence Threshold": {"zh_TW": "靜音音量門檻", "zh_CN": "静音音量门槛"},
+    "Min Silence Duration": {"zh_TW": "最短靜音長度", "zh_CN": "最短静音长度"},
+    "Keep Speech Padding": {"zh_TW": "前後保留緩衝", "zh_CN": "前后保留缓冲"},
+    "Target Highlight Duration": {"zh_TW": "目標精華總長", "zh_CN": "目标精华总长"},
+    "Highlight Clip Length": {"zh_TW": "單段精華長度", "zh_CN": "单段精华长度"},
+    "Auto-add Smooth Transitions": {"zh_TW": "自動加上片段淡入淡出轉場", "zh_CN": "自动添加片段淡入淡出转场"},
+    "Min Pause to Cut": {"zh_TW": "停頓剪除門檻", "zh_CN": "停顿剪除门槛"},
+    "Scene Sensitivity": {"zh_TW": "鏡頭切換靈敏度", "zh_CN": "镜头切换灵敏度"},
+    "Analyze Timeline with AI": {"zh_TW": "開始 AI 分析時間軸", "zh_CN": "开始 AI 分析时间轴"},
+    "AI Detection Results": {"zh_TW": "AI 偵測結果（點選可預覽跳轉）", "zh_CN": "AI 检测结果（点选可预览跳转）"},
+    "Click 'Analyze Timeline with AI' to detect segments.": {
+        "zh_TW": "請先點擊上方「開始 AI 分析時間軸」，分析完成後可勾選要剪輯的片段。",
+        "zh_CN": "请先点击上方「开始 AI 分析时间轴」，分析完成后可勾选要剪辑的片段。",
+    },
+    "Select All": {"zh_TW": "全選", "zh_CN": "全选"},
+    "Deselect All": {"zh_TW": "全部取消", "zh_CN": "全部取消"},
+    "Apply AI Auto-Edit (Video & Audio)": {"zh_TW": "套用 AI 自動剪輯（影片＋音訊同步）", "zh_CN": "应用 AI 自动剪辑（视频＋音频同步）"},
+    "Please add at least one video or audio clip to the timeline first.": {
+        "zh_TW": "請先在時間軸上加入至少一個影片或音訊片段。",
+        "zh_CN": "请先在时间轴上添加至少一个视频或音频片段。",
+    },
+    "Starting AI analysis…": {"zh_TW": "正在啟動 AI 分析…", "zh_CN": "正在启动 AI 分析…"},
+    "AI analysis failed": {"zh_TW": "AI 分析失敗", "zh_CN": "AI 分析失败"},
+    "Scene Cut": {"zh_TW": "鏡頭切換點", "zh_CN": "镜头切换点"},
+    "Silence / Pause": {"zh_TW": "靜音 / 氣口", "zh_CN": "静音 / 气口"},
+    "Trailing Silence": {"zh_TW": "結尾靜音", "zh_CN": "结尾静音"},
+    "Non-Highlight": {"zh_TW": "非高光片段", "zh_CN": "非高光片段"},
+    "Speech Pause": {"zh_TW": "語音長停頓", "zh_CN": "语音长停顿"},
+    "Trailing Pause": {"zh_TW": "結尾停頓", "zh_CN": "结尾停顿"},
+    "No scene changes detected. Try lowering Scene Sensitivity.": {
+        "zh_TW": "未偵測到鏡頭切換，建議調低「鏡頭切換靈敏度」後再試。",
+        "zh_CN": "未检测到镜头切换，建议调低「镜头切换灵敏度」后再试。",
+    },
+    "Detected {total} scene cuts ({sel} selected to split).": {
+        "zh_TW": "共偵測到 {total} 個鏡頭切換點（已勾選 {sel} 個進行分割）。",
+        "zh_CN": "共检测到 {total} 个镜头切换点（已勾选 {sel} 个进行分割）。",
+    },
+    "No segments to cut were detected with current settings.": {
+        "zh_TW": "目前參數下未偵測到需要剪除的片段，可微調門檻後重新分析。",
+        "zh_CN": "当前参数下未检测到需要剪除的片段，可微调门槛后重新分析。",
+    },
+    "Selected {sel}/{total} segments to cut: -{cut:.1f}s (Result: ~{rem:.1f}s)": {
+        "zh_TW": "已勾選 {sel}/{total} 段剪除：預計縮短 {cut:.1f} 秒（剪輯後約 {rem:.1f} 秒）",
+        "zh_CN": "已勾选 {sel}/{total} 段剪除：预计缩短 {cut:.1f} 秒（剪辑后约 {rem:.1f} 秒）",
+    },
+    "AI split completed at {count} scene boundaries! (Press Ctrl+Z to undo)": {
+        "zh_TW": "AI 已完成 {count} 處鏡頭切換自動分割！（按 Ctrl+Z 可復原）",
+        "zh_CN": "AI 已完成 {count} 处镜头切换自动分割！（按 Ctrl+Z 可撤销）",
+    },
+    "AI Auto-Edit complete! Cut {dur:.2f}s of video & audio. (Press Ctrl+Z to undo)": {
+        "zh_TW": "AI 自動剪片完成！已同步剪除 {dur:.2f} 秒的影片與音訊。（按 Ctrl+Z 可一鍵復原）",
+        "zh_CN": "AI 自动剪片完成！已同步剪除 {dur:.2f} 秒的视频与音频。（按 Ctrl+Z 可一键撤销）",
+    },
 }
 
 

@@ -18,6 +18,7 @@ from .views.templates_panel import TemplatesPanel
 from .views.transitions_panel import TransitionsPanel
 from .views.subtitle_panel import SubtitlePanel
 from .views.effects_panel import EffectsPanel
+from .views.ai_edit_panel import AIEditPanel
 from .views.timeline_widget import TimelineWidget
 from .views.preview_widget import PreviewWidget
 from .views.transport_bar import TransportBar
@@ -82,6 +83,7 @@ class MainWindow(QMainWindow):
         self.transitions_panel = TransitionsPanel(self.controller)
         self.effects_panel = EffectsPanel(self.controller)
         self.subtitle_panel = SubtitlePanel(self.controller, self)
+        self.ai_edit_panel = AIEditPanel(self.controller, self)
 
         self.left_tabs = QTabWidget()
         self.left_tabs.addTab(self.media_panel, tr("Media Library"))
@@ -89,6 +91,7 @@ class MainWindow(QMainWindow):
         self.left_tabs.addTab(self.transitions_panel, tr("Transitions"))
         self.left_tabs.addTab(self.effects_panel, tr("Effects"))
         self.left_tabs.addTab(self.subtitle_panel, tr("Subtitles"))
+        self.left_tabs.addTab(self.ai_edit_panel, f"✨ {tr('AI Auto-Edit')}")
 
         self.media_dock = QDockWidget(self)
         self.media_dock.setObjectName("mediaDock")
@@ -166,9 +169,10 @@ class MainWindow(QMainWindow):
         self.media_panel.add_to_timeline.connect(self.add_media_to_timeline)
         self.media_panel.add_as_pip.connect(self.add_media_as_pip)
 
-        # subtitle panel -> inspector & preview
+        # subtitle & AI edit panel -> inspector & preview
         self.subtitle_panel.subtitle_selected.connect(self.inspector.select_subtitle)
         self.subtitle_panel.seek_requested.connect(self.preview.set_time)
+        self.ai_edit_panel.seek_requested.connect(self.preview.set_time)
 
         # preview <-> timeline sync
         self.preview.time_changed.connect(self._sync_from_preview)
@@ -649,6 +653,7 @@ class MainWindow(QMainWindow):
         self.left_tabs.setTabText(2, tr("Transitions"))
         self.left_tabs.setTabText(3, tr("Effects"))
         self.left_tabs.setTabText(4, tr("Subtitles"))
+        self.left_tabs.setTabText(5, f"✨ {tr('AI Auto-Edit')}")
         self._hint_label.setText(tr("Timeline hint"))
         self.status.showMessage(tr("Ready"))
         if hasattr(self, "_version_btn"):
@@ -660,6 +665,7 @@ class MainWindow(QMainWindow):
         self.transitions_panel.retranslate()
         self.effects_panel.retranslate()
         self.subtitle_panel.retranslate()
+        self.ai_edit_panel.retranslate()
         self.inspector.retranslate()
         self.preview.retranslate()
         self.transport.retranslate()
